@@ -5,12 +5,28 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once 'db.php';
 
 // 1. BEZPIECZEŃSTWO: Kontrola sesji i ról
-if (!isset($_SESSION['uzytkownik_id']) || $_SESSION['rola'] !== 'admin') {
+if (!isset($_SESSION['uzytkownik_id']) || ($_SESSION['rola'] ?? '') !== 'admin') {
     header("Location: login.php");
     exit();
 }
 
 $currentAdminId = (int)$_SESSION['uzytkownik_id'];
+$adminCheck = $pdo->prepare(
+    "SELECT 1 FROM uzytkownicy WHERE id = ? AND rola = 'admin' AND aktywny = 1"
+);
+$adminCheck->execute([$currentAdminId]);
+if (!$adminCheck->fetchColumn()) {
+    $_SESSION = [];
+    session_destroy();
+    header('Location: login.php');
+    exit;
+}
+
+if (empty($_SESSION['csrf_admin_users'])) {
+    $_SESSION['csrf_admin_users'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['csrf_admin_users'];
+
 $message = "";
 $error = "";
 
@@ -27,69 +43,154 @@ if (is_string($activeTab) && isset($przekierowania[$activeTab])) {
 }
 $activeTab = 'users';
 
-// 2. AKCJE DLA UŻYTKOWNIKÓW (Blokowanie, Aktywacja, Usuwanie)
-if (isset($_GET['user_action']) && isset($_GET['user_id'])) {
-    $targetUserId = (int)$_GET['user_id'];
-    $action = $_GET['user_action'];
-
-    $stmtCheck = $pdo->prepare("SELECT rola FROM uzytkownicy WHERE id = ?");
-    $stmtCheck->execute([$targetUserId]);
-    $targetUser = $stmtCheck->fetch();
-
-    if ($targetUser && $targetUser['rola'] === 'admin') {
-        $error = "Operacja niedozwolona! Nie można modyfikować kont innych administratorów.";
+// Obsługa zmian użytkowników wyłącznie przez POST z tokenem CSRF.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['user_action']) || isset($_POST['update_user']))) {
+    $postedToken = $_POST['csrf_admin_users'] ?? '';
+    if (!is_string($postedToken) || !hash_equals($csrfToken, $postedToken)) {
+        $error = 'Nieprawidłowy token bezpieczeństwa. Odśwież stronę i spróbuj ponownie.';
     } else {
-        if ($action === 'activate') {
-            $pdo->prepare("UPDATE uzytkownicy SET aktywny = 1 WHERE id = ?")->execute([$targetUserId]);
-            $message = "Konto zostało aktywowane.";
-        } elseif ($action === 'deactivate') {
-            $pdo->prepare("UPDATE uzytkownicy SET aktywny = 0 WHERE id = ?")->execute([$targetUserId]);
-            $message = "Konto zostało zablokowane.";
-        } elseif ($action === 'delete') {
-            $pdo->prepare("DELETE FROM uzytkownicy WHERE id = ?")->execute([$targetUserId]);
-            $message = "Użytkownik został usunięty.";
-        }
-    }
-    header("Location: panel_admin.php?tab=users&msg=" . urlencode($message) . "&err=" . urlencode($error));
-    exit();
-}
+        $targetUserId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
+        $targetUserId = $targetUserId === false ? 0 : (int)$targetUserId;
+        $targetStmt = $pdo->prepare('SELECT id, rola FROM uzytkownicy WHERE id = ?');
+        $targetStmt->execute([$targetUserId]);
+        $targetUser = $targetStmt->fetch();
 
-// 3. EDYCJA UŻYTKOWNIKA
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_user'])) {
-    $uid = (int)$_POST['user_id'];
-    $imie = trim($_POST['imie']);
-    $nazwisko = trim($_POST['nazwisko']);
-    $email = trim($_POST['email']);
-    $telefon = trim($_POST['telefon']);
-    $rola = $_POST['rola'];
-    $nowe_haslo = $_POST['nowe_haslo'];
+        if (!$targetUser || $targetUser['rola'] === 'admin') {
+            $error = 'Nie znaleziono użytkownika albo operacja na koncie administratora jest niedozwolona.';
+        } elseif (isset($_POST['user_action'])) {
+            $action = is_string($_POST['user_action']) ? $_POST['user_action'] : '';
+            if ($action === 'activate' || $action === 'deactivate') {
+                $active = $action === 'activate' ? 1 : 0;
+                $pdo->prepare('UPDATE uzytkownicy SET aktywny = ? WHERE id = ?')
+                    ->execute([$active, $targetUserId]);
+                $message = $active ? 'Konto zostało aktywowane.' : 'Konto zostało zablokowane.';
+            } elseif ($action === 'delete') {
+                $staffStmt = $pdo->prepare('SELECT id FROM pracownicy WHERE uzytkownik_id = ?');
+                $staffStmt->execute([$targetUserId]);
+                $staffId = $staffStmt->fetchColumn();
 
-    if ($imie !== '' && $email !== '') {
-        if (!empty($nowe_haslo)) {
-            $hash = password_hash($nowe_haslo, PASSWORD_DEFAULT);
-            $stmt = $pdo->prepare("UPDATE uzytkownicy SET imie=?, nazwisko=?, email=?, telefon=?, rola=?, haslo=? WHERE id=?");
-            $stmt->execute([$imie, $nazwisko, $email, $telefon, $rola, $hash, $uid]);
-        } else {
-            $stmt = $pdo->prepare("UPDATE uzytkownicy SET imie=?, nazwisko=?, email=?, telefon=?, rola=? WHERE id=?");
-            $stmt->execute([$imie, $nazwisko, $email, $telefon, $rola, $uid]);
-        }
+                $references = $pdo->prepare(
+                    'SELECT
+                        (SELECT COUNT(*) FROM rezerwacje WHERE klient_id = ?)
+                        + (SELECT COUNT(*) FROM historia_statusow_rezerwacji WHERE zmienione_przez = ?)
+                        + (SELECT COUNT(*) FROM rezerwacje WHERE pracownik_id = ?)'
+                );
+                $references->execute([$targetUserId, $targetUserId, (int)$staffId]);
 
-        if ($rola === 'pracownik') {
-            $chkPrac = $pdo->prepare("SELECT id FROM pracownicy WHERE uzytkownik_id = ?");
-            $chkPrac->execute([$uid]);
-            if (!$chkPrac->fetch()) {
-                $insPrac = $pdo->prepare("INSERT INTO pracownicy (uzytkownik_id, opis, aktywny) VALUES (?, 'Technik / Pracownik serwisu', 1)");
-                $insPrac->execute([$uid]);
+                if ((int)$references->fetchColumn() > 0) {
+                    $error = 'Nie można usunąć użytkownika powiązanego z rezerwacjami lub historią. Zablokuj konto zamiast je usuwać.';
+                } else {
+                    $pdo->beginTransaction();
+                    if ($staffId) {
+                        $pdo->prepare('DELETE FROM pracownicy_uslugi WHERE pracownik_id = ?')->execute([(int)$staffId]);
+                        $pdo->prepare('DELETE FROM dostepnosc_pracownikow WHERE pracownik_id = ?')->execute([(int)$staffId]);
+                        $pdo->prepare('DELETE FROM urlopy_pracownikow WHERE pracownik_id = ?')->execute([(int)$staffId]);
+                        $pdo->prepare('DELETE FROM pracownicy WHERE id = ?')->execute([(int)$staffId]);
+                    }
+                    $pdo->prepare('DELETE FROM uzytkownicy WHERE id = ?')->execute([$targetUserId]);
+                    $pdo->commit();
+                    $message = 'Użytkownik został usunięty.';
+                }
+            } else {
+                $error = 'Nieznana operacja użytkownika.';
             }
         } else {
-            $pdo->prepare("DELETE FROM pracownicy WHERE uzytkownik_id = ?")->execute([$uid]);
-        }
+            $imie = trim(is_string($_POST['imie'] ?? null) ? $_POST['imie'] : '');
+            $nazwisko = trim(is_string($_POST['nazwisko'] ?? null) ? $_POST['nazwisko'] : '');
+            $email = strtolower(trim(is_string($_POST['email'] ?? null) ? $_POST['email'] : ''));
+            $telefon = trim(is_string($_POST['telefon'] ?? null) ? $_POST['telefon'] : '');
+            $rola = is_string($_POST['rola'] ?? null) ? $_POST['rola'] : '';
+            $noweHaslo = is_string($_POST['nowe_haslo'] ?? null) ? $_POST['nowe_haslo'] : '';
+            $telefonBaza = null;
+            $błędy = [];
 
-        $message = "Dane użytkownika zostały zaktualizowane.";
-    } else {
-        $error = "Imię i e-mail są wymagane.";
+            if (!preg_match("/^\\p{L}[\\p{L} '\\-]{1,49}$/u", $imie) ||
+                !preg_match("/^\\p{L}[\\p{L} '\\-]{1,49}$/u", $nazwisko)) {
+                $błędy[] = 'Podaj poprawne imię i nazwisko (2–50 znaków).';
+            }
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
+                $błędy[] = 'Podaj poprawny adres e-mail (maksymalnie 100 znaków).';
+            }
+            if (!in_array($rola, ['klient', 'pracownik'], true)) {
+                $błędy[] = 'Nieprawidłowa rola użytkownika.';
+            }
+            if ($noweHaslo !== '' && strlen($noweHaslo) < 8) {
+                $błędy[] = 'Nowe hasło musi mieć co najmniej 8 znaków.';
+            }
+            if ($telefon !== '') {
+                $telefonBaza = str_replace([' ', '-'], '', $telefon);
+                if (!preg_match('/^(\\+48)?[0-9]{9}$/', $telefonBaza)) {
+                    $błędy[] = 'Podaj poprawny numer telefonu.';
+                }
+            }
+
+            if ($błędy) {
+                $error = implode(' ', $błędy);
+            } else {
+                try {
+                    $pdo->beginTransaction();
+                    $lockedStmt = $pdo->prepare('SELECT rola FROM uzytkownicy WHERE id = ? FOR UPDATE');
+                    $lockedStmt->execute([$targetUserId]);
+                    $oldRole = $lockedStmt->fetchColumn();
+
+                    if (!$oldRole || $oldRole === 'admin') {
+                        throw new RuntimeException('Nie można edytować konta administratora.');
+                    }
+
+                    if ($oldRole === 'pracownik' && $rola === 'klient') {
+                        $staffStmt = $pdo->prepare('SELECT id FROM pracownicy WHERE uzytkownik_id = ?');
+                        $staffStmt->execute([$targetUserId]);
+                        $staffId = $staffStmt->fetchColumn();
+                        if ($staffId) {
+                            $bookings = $pdo->prepare('SELECT COUNT(*) FROM rezerwacje WHERE pracownik_id = ?');
+                            $bookings->execute([(int)$staffId]);
+                            if ((int)$bookings->fetchColumn() > 0) {
+                                throw new RuntimeException('Pracownik ma historię rezerwacji; zamiast zmiany roli dezaktywuj jego konto.');
+                            }
+                            $pdo->prepare('DELETE FROM pracownicy_uslugi WHERE pracownik_id = ?')->execute([(int)$staffId]);
+                            $pdo->prepare('DELETE FROM dostepnosc_pracownikow WHERE pracownik_id = ?')->execute([(int)$staffId]);
+                            $pdo->prepare('DELETE FROM urlopy_pracownikow WHERE pracownik_id = ?')->execute([(int)$staffId]);
+                            $pdo->prepare('DELETE FROM pracownicy WHERE id = ?')->execute([(int)$staffId]);
+                        }
+                    }
+
+                    $sql = 'UPDATE uzytkownicy SET imie = ?, nazwisko = ?, email = ?, telefon = ?, rola = ?';
+                    $params = [$imie, $nazwisko, $email, $telefonBaza, $rola];
+                    if ($noweHaslo !== '') {
+                        $sql .= ', haslo = ?';
+                        $params[] = password_hash($noweHaslo, PASSWORD_DEFAULT);
+                    }
+                    $sql .= ' WHERE id = ?';
+                    $params[] = $targetUserId;
+                    $pdo->prepare($sql)->execute($params);
+
+                    if ($rola === 'pracownik' && $oldRole !== 'pracownik') {
+                        $pdo->prepare(
+                            "INSERT INTO pracownicy (uzytkownik_id, opis, aktywny)
+                             VALUES (?, 'Technik / Pracownik serwisu', 1)"
+                        )->execute([$targetUserId]);
+                    }
+
+                    $pdo->commit();
+                    $message = 'Dane użytkownika zostały zaktualizowane.';
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    if ($e instanceof PDOException) {
+                        error_log('panel_admin.php: ' . $e->getMessage());
+                        $error = (string)($e->errorInfo[1] ?? '') === '1062'
+                            ? 'Ten adres e-mail jest już używany.'
+                            : 'Nie udało się zaktualizować użytkownika.';
+                    } else {
+                        $error = $e->getMessage();
+                    }
+                }
+            }
+        }
     }
-    header("Location: panel_admin.php?tab=users&msg=" . urlencode($message) . "&err=" . urlencode($error));
+
+    header('Location: panel_admin.php?tab=users&msg=' . urlencode($message) . '&err=' . urlencode($error));
     exit();
 }
 
@@ -207,11 +308,26 @@ require_once 'header.php';
                                         <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editUserModal<?= $u['id'] ?>">Edytuj</button>
 
                                         <?php if ($u['aktywny']): ?>
-                                            <a href="panel_admin.php?tab=users&user_action=deactivate&user_id=<?= $u['id'] ?>" class="btn btn-sm btn-outline-warning">Zablokuj</a>
+                                            <form method="post" action="panel_admin.php?tab=users" class="d-inline">
+                                                <input type="hidden" name="csrf_admin_users" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                                <input type="hidden" name="user_action" value="deactivate">
+                                                <button type="submit" class="btn btn-sm btn-outline-warning">Zablokuj</button>
+                                            </form>
                                         <?php else: ?>
-                                            <a href="panel_admin.php?tab=users&user_action=activate&user_id=<?= $u['id'] ?>" class="btn btn-sm btn-outline-success">Aktywuj</a>
+                                            <form method="post" action="panel_admin.php?tab=users" class="d-inline">
+                                                <input type="hidden" name="csrf_admin_users" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                                <input type="hidden" name="user_action" value="activate">
+                                                <button type="submit" class="btn btn-sm btn-outline-success">Aktywuj</button>
+                                            </form>
                                         <?php endif; ?>
-                                        <a href="panel_admin.php?tab=users&user_action=delete&user_id=<?= $u['id'] ?>" class="btn btn-sm btn-outline-danger" onclick="return confirm('Usunąć konto użytkownika?')">Usuń</a>
+                                        <form method="post" action="panel_admin.php?tab=users" class="d-inline" onsubmit="return confirm('Usunąć konto użytkownika?')">
+                                            <input type="hidden" name="csrf_admin_users" value="<?= htmlspecialchars($csrfToken) ?>">
+                                            <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                            <input type="hidden" name="user_action" value="delete">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Usuń</button>
+                                        </form>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -222,6 +338,7 @@ require_once 'header.php';
                                 <div class="modal-dialog">
                                     <div class="modal-content">
                                         <form method="post" action="panel_admin.php?tab=users">
+                                            <input type="hidden" name="csrf_admin_users" value="<?= htmlspecialchars($csrfToken) ?>">
                                             <div class="modal-header">
                                                 <h5 class="modal-title">Edycja użytkownika: #<?= $u['id'] ?></h5>
                                                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

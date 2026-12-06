@@ -13,7 +13,7 @@ $stmt = $pdo->prepare("
     FROM pracownicy p 
     JOIN uzytkownicy u ON p.uzytkownik_id = u.id 
     JOIN pracownicy_uslugi pu ON p.id = pu.pracownik_id 
-    WHERE pu.usluga_id = ? AND p.aktywny = 1
+    WHERE pu.usluga_id = ? AND p.aktywny = 1 AND u.aktywny = 1
 ");
 $stmt->execute([$usluga_id]);
 echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));

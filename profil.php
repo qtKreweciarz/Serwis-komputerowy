@@ -14,13 +14,20 @@ $userId = $_SESSION['uzytkownik_id'];
 $message = "";
 $error = "";
 
+if (empty($_SESSION['csrf_profile'])) {
+    $_SESSION['csrf_profile'] = bin2hex(random_bytes(32));
+}
+
 // Obsługa zapisu zmienionych danych
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
-    $imie = trim($_POST['imie'] ?? '');
-    $nazwisko = trim($_POST['nazwisko'] ?? '');
-    $telefon = trim($_POST['telefon'] ?? '');
+    $csrf = $_POST['csrf_profile'] ?? '';
+    $imie = trim(is_string($_POST['imie'] ?? null) ? $_POST['imie'] : '');
+    $nazwisko = trim(is_string($_POST['nazwisko'] ?? null) ? $_POST['nazwisko'] : '');
+    $telefon = trim(is_string($_POST['telefon'] ?? null) ? $_POST['telefon'] : '');
 
-    if ($imie === '' || $nazwisko === '') {
+    if (!is_string($csrf) || !hash_equals($_SESSION['csrf_profile'], $csrf)) {
+        $error = "Formularz wygasł. Odśwież stronę i spróbuj ponownie.";
+    } elseif ($imie === '' || $nazwisko === '') {
         $error = "Imię i nazwisko nie mogą być puste.";
     } else {
         $stmt = $pdo->prepare("UPDATE uzytkownicy SET imie = ?, nazwisko = ?, telefon = ? WHERE id = ?");
@@ -83,6 +90,7 @@ require_once 'header.php';
 
                 <!-- Formularz edycji danych -->
                 <form method="post" action="profil.php">
+                    <input type="hidden" name="csrf_profile" value="<?= htmlspecialchars($_SESSION['csrf_profile']) ?>">
                     <h4 class="mb-3 fs-5 fw-bold">Edycja danych osobowych</h4>
 
                     <div class="row">

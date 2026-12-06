@@ -5,21 +5,49 @@ require_once 'db.php';
 
 $klient_id = $_SESSION['uzytkownik_id'];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['akcja']) && $_POST['akcja'] === 'anuluj') {
-    $rezerwacja_id = (int)($_POST['rezerwacja_id'] ?? 0);
-    
-    $stmtCheck = $pdo->prepare("SELECT * FROM rezerwacje WHERE id = ? AND klient_id = ?");
-    $stmtCheck->execute([$rezerwacja_id, $klient_id]);
-    $rez = $stmtCheck->fetch();
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
-    if ($rez) {
-        $stmtUp = $pdo->prepare("UPDATE rezerwacje SET status = 'anulowana' WHERE id = ?");
-        $stmtUp->execute([$rezerwacja_id]);
-        $_SESSION['flash'] = ['typ' => 'success', 'tekst' => 'Rezerwacja została pomyślnie anulowana.'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['akcja'] ?? '') === 'anuluj') {
+    $token = $_POST['csrf_token'] ?? '';
+    $rezerwacja_id = (int)($_POST['rezerwacja_id'] ?? 0);
+
+    if (!is_string($token) || !hash_equals($_SESSION['csrf_token'], $token)) {
+        $_SESSION['flash'] = ['typ' => 'danger', 'tekst' => 'Nieprawidłowy token bezpieczeństwa. Odśwież stronę i spróbuj ponownie.'];
     } else {
-        $_SESSION['flash'] = ['typ' => 'danger', 'tekst' => 'Nie masz uprawnień do anulowania tej rezerwacji.'];
+        try {
+            $pdo->beginTransaction();
+            $stmtCheck = $pdo->prepare(
+                'SELECT status FROM rezerwacje WHERE id = ? AND klient_id = ? FOR UPDATE'
+            );
+            $stmtCheck->execute([$rezerwacja_id, $klient_id]);
+            $rez = $stmtCheck->fetch();
+
+            if (!$rez || !in_array($rez['status'], ['oczekujaca', 'potwierdzona'], true)) {
+                $pdo->rollBack();
+                $_SESSION['flash'] = ['typ' => 'danger', 'tekst' => 'Nie można anulować tej rezerwacji.'];
+            } else {
+                $pdo->prepare(
+                    "UPDATE rezerwacje SET status = 'anulowana' WHERE id = ? AND klient_id = ?"
+                )->execute([$rezerwacja_id, $klient_id]);
+                $pdo->prepare(
+                    'INSERT INTO historia_statusow_rezerwacji
+                        (rezerwacja_id, status_poprzedni, status_nowy, zmienione_przez)
+                     VALUES (?, ?, ?, ?)'
+                )->execute([$rezerwacja_id, $rez['status'], 'anulowana', $klient_id]);
+                $pdo->commit();
+                $_SESSION['flash'] = ['typ' => 'success', 'tekst' => 'Rezerwacja została pomyślnie anulowana.'];
+            }
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('panel_klient.php: ' . $e->getMessage());
+            $_SESSION['flash'] = ['typ' => 'danger', 'tekst' => 'Nie udało się anulować rezerwacji. Spróbuj ponownie.'];
+        }
     }
-    
+
     header('Location: panel_klient.php');
     exit;
 }
@@ -99,6 +127,7 @@ require_once 'header.php';
                             <td>
                                 <?php if ($r['status'] === 'oczekujaca' || $r['status'] === 'potwierdzona'): ?>
                                     <form action="panel_klient.php" method="POST" onsubmit="return confirm('Czy na pewno chcesz anulować tę rezerwację?');" class="d-inline">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
                                         <input type="hidden" name="akcja" value="anuluj">
                                         <input type="hidden" name="rezerwacja_id" value="<?= (int)$r['id'] ?>">
                                         <button type="submit" class="btn btn-outline-danger btn-sm">Anuluj</button>

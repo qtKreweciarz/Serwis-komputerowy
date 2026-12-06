@@ -5,7 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once 'db.php';
 
 if (isset($_SESSION['uzytkownik_id'])) {
-    $stmt = $pdo->prepare('UPDATE uzytkownicy SET aktywny = 1, ostatnia_aktywnosc = NULL WHERE id = ?');
+    $stmt = $pdo->prepare('UPDATE uzytkownicy SET ostatnia_aktywnosc = NULL WHERE id = ?');
     $stmt->execute([$_SESSION['uzytkownik_id']]);
 }
 

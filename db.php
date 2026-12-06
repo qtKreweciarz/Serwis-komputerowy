@@ -8,6 +8,8 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
     ]);
 } catch (PDOException $e) {
-    die("Błąd połączenia z bazą danych: " . $e->getMessage());
+    error_log('Błąd połączenia z bazą danych: ' . $e->getMessage());
+    http_response_code(500);
+    die('Nie udało się połączyć z bazą danych. Spróbuj ponownie później.');
 }
 ?>

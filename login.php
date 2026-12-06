@@ -5,6 +5,8 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once 'db.php';
 $errors = [];
 $email = '';
+$resetPasswordSuccess = !empty($_SESSION['reset_password_success']);
+unset($_SESSION['reset_password_success']);
 
 $panele = [
     'klient' => 'panel_klient.php',
@@ -71,6 +73,12 @@ require_once 'header.php';
             <div class="card-body p-4">
                 <h2 class="text-center mb-4 fw-bold">Logowanie</h2>
 
+                <?php if ($resetPasswordSuccess): ?>
+                    <div class="alert alert-success py-2" role="status">
+                        Hasło zostało zmienione. Możesz zalogować się nowym hasłem.
+                    </div>
+                <?php endif; ?>
+
                 <?php foreach ($errors as $error): ?>
                     <div class="alert alert-danger py-2" role="alert">
                         <?= htmlspecialchars($error) ?>
@@ -86,6 +94,10 @@ require_once 'header.php';
                     <div class="mb-3">
                         <label for="password" class="form-label">Hasło</label>
                         <input type="password" class="form-control" id="password" name="password" required>
+                    </div>
+
+                    <div class="text-end mb-3">
+                        <a href="zapomniane_haslo.php">Nie pamiętasz hasła?</a>
                     </div>
 
                     <button type="submit" class="btn btn-primary w-100 py-2">Zaloguj się</button>

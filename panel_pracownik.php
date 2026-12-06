@@ -51,13 +51,19 @@ $errors = [];
 $success = '';
 
 // Obsługa zmiany statusu wizyty należącej wyłącznie do zalogowanego pracownika
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['zmien_status'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nowy_status'])) {
     $token = $_POST['csrf_token'] ?? '';
-    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+    if (!is_string($token) || !hash_equals($_SESSION['csrf_token'], $token)) {
         $errors[] = 'Błąd bezpieczeństwa: Nieprawidłowy token CSRF.';
     } else {
         $rezerwacjaId = filter_input(INPUT_POST, 'rezerwacja_id', FILTER_VALIDATE_INT);
         $nowyStatus = $_POST['nowy_status'] ?? '';
+        $dozwolonePrzejscia = [
+            'oczekujaca' => ['potwierdzona', 'anulowana'],
+            'potwierdzona' => ['zrealizowana', 'anulowana'],
+            'zrealizowana' => [],
+            'anulowana' => [],
+        ];
 
         if (!$rezerwacjaId || !in_array($nowyStatus, $dozwoloneStatusy, true)) {
             $errors[] = 'Nieprawidłowe dane żądania zmiany statusu.';
@@ -67,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['zmien_status'])) {
 
                 // Blokada wiersza i weryfikacja, czy wizyta należy do tego pracownika
                 $stmtRez = $pdo->prepare('
-                    SELECT id, status
+                    SELECT id, status, data_rezerwacji, godzina_od
                     FROM rezerwacje
                     WHERE id = ? AND pracownik_id = ?
                     FOR UPDATE
@@ -78,9 +84,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['zmien_status'])) {
                 if (!$rezerwacja) {
                     $pdo->rollBack();
                     $errors[] = 'Nie znaleziono rezerwacji lub nie masz uprawnień do zarządzania tą wizytą.';
-                } elseif ($rezerwacja['status'] === $nowyStatus) {
+                } elseif (!in_array($nowyStatus, $dozwolonePrzejscia[$rezerwacja['status']] ?? [], true)) {
                     $pdo->rollBack();
-                    $success = 'Rezerwacja posiada już wybrany status.';
+                    $errors[] = 'Nie można zmienić statusu rezerwacji w ten sposób.';
+                } elseif (
+                    $nowyStatus === 'zrealizowana'
+                    && strtotime($rezerwacja['data_rezerwacji'] . ' ' . $rezerwacja['godzina_od']) > time()
+                ) {
+                    $pdo->rollBack();
+                    $errors[] = 'Wizyta jeszcze się nie rozpoczęła.';
                 } else {
                     $statusPoprzedni = $rezerwacja['status'];
 
@@ -102,6 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['zmien_status'])) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
+                error_log('panel_pracownik.php: ' . $e->getMessage());
                 $errors[] = 'Wystąpił błąd podczas zapisu zmiany statusu.';
             }
         }
@@ -270,7 +283,6 @@ require_once 'header.php';
                                         </button>
                                     <?php endif; ?>
 
-                                    <button type="submit" name="zmien_status" value="1" class="d-none" aria-hidden="true"></button>
                                 </form>
                             </td>
                         </tr>

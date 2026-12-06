@@ -64,6 +64,9 @@ Mechanizm logowania obejmuje:
 - sprawdzanie statusu aktywności konta (`aktywny = 1`);
 - odświeżenie identyfikatora sesji po zalogowaniu (`session_regenerate_id`);
 - przekierowanie użytkownika do panelu odpowiadającego jego roli (`panel_klient.php`, `panel_pracownik.php`, `panel_admin.php`).
+- reset zapomnianego hasła przez jednorazowy link e-mail (ważny 60 minut); w bazie przechowywany jest wyłącznie skrót tokenu.
+
+Reset hasła korzysta z PHPMailer i SMTP. Ustaw `APP_BASE_URL` oraz dane `SMTP_*` w ignorowanym przez Git pliku `config.php`. Dla Seohost wpisz parametry SMTP podane dla skonfigurowanej skrzynki e-mail; hasło SMTP nie powinno trafiać do repozytorium. Na localhost wartości SMTP są celowo puste, więc wysyłka zacznie działać dopiero po ich skonfigurowaniu.
 
 ### 4.4. Kontrola dostępu
 
@@ -122,6 +125,7 @@ Struktura bazy danych znajduje się w pliku `database.sql`. Schemat relacji mię
 | `historia_statusow_rezerwacji` | Historia zmian statusów rezerwacji (`status_poprzedni`, `status_nowy`, `zmienione_przez`, `data_zmiany`) |
 | `log_administracyjny` | Rejestrowanie wybranych działań administracyjnych |
 | `proby_logowania` | Informacje o nieudanych próbach logowania |
+| `password_reset_tokens` | Jednorazowe tokeny resetu hasła przechowywane jako skróty |
 
 ### 5.2. Zastosowane rozwiązania w bazie danych
 
@@ -146,6 +150,9 @@ W strukturze bazy zastosowano:
 | `footer.php` | Wspólna stopka stron (utrzymywana na dole dzięki Flexboxowi) |
 | `register.php` | Formularz i obsługa rejestracji użytkownika |
 | `login.php` | Formularz i obsługa logowania |
+| `zapomniane_haslo.php` | Formularz żądania linku do resetu hasła |
+| `reset_hasla.php` | Ustawienie hasła przez jednorazowy token |
+| `mail_helper.php` | Wysyłka wiadomości resetującej przez PHPMailer |
 | `wyloguj.php` | Skrypt wylogowania (niszczenie sesji) |
 | `auth.php` | Kontrola logowania i uprawnień |
 | `profil.php` | Edycja profilu użytkownika |
@@ -159,6 +166,7 @@ W strukturze bazy zastosowano:
 | `panel_pracownik.php` | Panel dedykowany dla pracowników serwisu (przypisane wizyty, zmiana statusów, historia statusów) |
 | `panel_klient.php` | Panel klienta do podglądu rezerwacji |
 | `database.sql` | Skrypt SQL tworzący strukturę bazy danych i przykładowe dane |
+| `migracja_aktualizacji_bazy.sql` | Idempotentna migracja dodająca kolumnę aktywności i tabelę tokenów resetu do istniejącej bazy |
 | `ERD.png` | Diagram relacyjny bazy danych |
 | `css/` | Katalog z plikami stylów (`style.css` – zmienne, karty, tabele, formularze, Sticky Footer) |
 | `img/` | Katalog z plikami graficznymi |
@@ -181,11 +189,11 @@ Uruchom serwer WWW (Apache) oraz serwer bazy danych MySQL (np. za pomocą panelu
 ### Krok 3. Utworzenie bazy danych
 
 W narzędziu phpMyAdmin (`http://localhost/phpmyadmin/`) utwórz bazę danych przeznaczoną dla projektu (np. `srv106720_projekt6`).
-Zaimportuj plik `database.sql`.
+Przy nowej, pustej bazie zaimportuj plik `database.sql`. Jeśli baza już zawiera dane, nie importuj ponownie pełnego zrzutu — wybierz bazę w phpMyAdmin i zaimportuj `migracja_aktualizacji_bazy.sql`.
 
 ### Krok 4. Konfiguracja połączenia
 
-Otwórz plik `db.php` i upewnij się, że dane dostępowe (host, nazwa bazy, użytkownik, hasło) zgadzają się z Twoim środowiskiem lokalnym.
+Otwórz `config.php` i ustaw dane dostępowe do bazy. Przed wdrożeniem na hosting zmień również `APP_BASE_URL` na publiczny adres HTTPS witryny oraz skonfiguruj parametry SMTP.
 
 ### Krok 5. Uruchomienie aplikacji
 
