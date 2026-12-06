@@ -1,0 +1,26 @@
+DANE DO OCENY
+Widok, funkcja, wyzwalacze i transakcje
+
+Widok widok_rezerwacje_szczegoly łączy rezerwacje z danymi klientów,
+pracowników, usług i kategorii. Korzysta z niego panel administratora
+admin_rezerwacje.php, dzięki czemu lista rezerwacji i jej filtry korzystają
+ze wspólnego zapytania.
+
+Funkcja fn_czas_rezerwacji_min(godzina_od, godzina_do) oblicza długość
+rezerwacji w minutach. Wynik jest dostępny w widoku jako
+czas_rezerwacji_min.
+
+Wyzwalacze trg_rezerwacje_bi_poprawne_godziny i
+trg_rezerwacje_bu_poprawne_godziny sprawdzają przy dodawaniu i aktualizacji
+rezerwacji, czy godzina końca jest późniejsza od godziny początku i mieści
+się w tym samym dniu. Nieprawidłowy zapis jest odrzucany przez bazę.
+
+Transakcje PDO chronią operacje składające się z kilku zapisów. Przy tworzeniu
+rezerwacji zapis wizyty i jej historii statusu odbywa się atomowo. Blokada
+wiersza pracownika pomaga zapobiec równoczesnemu zarezerwowaniu tego samego
+terminu.
+
+Obiekty bazy danych znajdują się w database.sql. Dla istniejącej bazy należy
+uruchomić migracja_aktualizacji_bazy.sql po wybraniu właściwej bazy.
+
+

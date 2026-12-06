@@ -217,6 +217,13 @@ Otwórz przeglądarkę i wpisz adres:
 
 ## 8. Dane logowania do testów (Dla Nauczyciela / Egzaminatora)
 
+### Dostęp do phpMyAdmin
+
+- **Adres phpMyAdmin:** `[https://h73.seohost.pl/phpMyAdmin]`
+- **Nazwa bazy danych:** `[srv106720_projekt6]`
+- **Użytkownik bazy:** `[srv106720_nauczyciel]`
+- **Hasło:** `[nauczyciel!2000]`
+
 Poniżej znajdują się dane dostępowe do kont testowych umożliwiających sprawdzenie funkcjonalności paneli:
 
 **Konto administratora:**
