@@ -104,6 +104,10 @@ W projekcie znajdują się trzy panele przeznaczone dla różnych ról (z bezpo�
   - **Zarządzanie pracownikami**: edycja specjalizacji/opisu pracownika, zmiana danych osobowych oraz haseł.
   - **Utrzymanie aktywnej zakładki**: parametry URL (`?tab=...`) zapobiegają skakaniu widoku do pierwszej zakładki po wykonaniu akcji.
 
+### 4.8. Rezerwacja usług
+
+Plik `rezerwuj.php` pozwala klientowi filtrować usługi według kategorii i wybrać termin z kalendarza. Po wybraniu usługi i daty aplikacja pokazuje aktywnych pracowników wykonujących tę usługę oraz wyłącznie wolne godziny. Dostępność jest wyliczana na podstawie grafiku, urlopów i istniejących rezerwacji, a termin jest ponownie sprawdzany po stronie serwera podczas zapisu.
+
 ---
 
 ## 5. Baza danych
@@ -133,10 +137,19 @@ W strukturze bazy zastosowano:
 - klucze główne i obce z więzami integralności;
 - ograniczenia unikalności (np. dla pola `email` oraz `uzytkownik_id` w tabeli `pracownicy`);
 - indeksy wspierające wyszukiwanie danych;
-- ograniczenia `CHECK` (m.in. dla poprawności godzin, cen, czasu trwania usług i dat urlopów);
+- wyzwalacze sprawdzające poprawność godzin rozpoczęcia i zakończenia rezerwacji;
 - relacje wiele-do-wielu (np. `pracownicy_uslugi`);
 - przykładowe dane ułatwiające testowanie aplikacji;
 - osobne tabele dla historii statusów, logów administracyjnych oraz prób logowania.
+
+### 5.3. Widok, funkcja, wyzwalacze i transakcje
+
+- `widok_rezerwacje_szczegoly` łączy rezerwacje z klientami, pracownikami, usługami i kategoriami; korzysta z niego panel administratora.
+- `fn_czas_rezerwacji_min(godzina_od, godzina_do)` oblicza długość przedziału w minutach i jest używana przez widok.
+- Wyzwalacze `trg_rezerwacje_bi_poprawne_godziny` i `trg_rezerwacje_bu_poprawne_godziny` odrzucają rezerwację, której koniec nie następuje po początku tego samego dnia.
+- Operacje wieloetapowe korzystają z transakcji PDO. Podczas rezerwacji zapis wizyty i jej historii statusu jest atomowy, a blokada pracownika chroni przed równoczesnym zajęciem tego samego terminu.
+
+Pełny schemat z tymi obiektami znajduje się w `database.sql`. Dla istniejącej bazy uruchom `migracja_aktualizacji_bazy.sql` po wybraniu właściwej bazy; migracja tworzy lub odświeża widok, funkcję i wyzwalacze.
 
 ---
 
@@ -166,7 +179,7 @@ W strukturze bazy zastosowano:
 | `panel_pracownik.php` | Panel dedykowany dla pracowników serwisu (przypisane wizyty, zmiana statusów, historia statusów) |
 | `panel_klient.php` | Panel klienta do podglądu rezerwacji |
 | `database.sql` | Skrypt SQL tworzący strukturę bazy danych i przykładowe dane |
-| `migracja_aktualizacji_bazy.sql` | Idempotentna migracja dodająca kolumnę aktywności i tabelę tokenów resetu do istniejącej bazy |
+| `migracja_aktualizacji_bazy.sql` | Migracja dla istniejącej bazy: kolumna aktywności, tokeny resetu, widok, funkcja i wyzwalacze |
 | `ERD.png` | Diagram relacyjny bazy danych |
 | `css/` | Katalog z plikami stylów (`style.css` – zmienne, karty, tabele, formularze, Sticky Footer) |
 | `img/` | Katalog z plikami graficznymi |

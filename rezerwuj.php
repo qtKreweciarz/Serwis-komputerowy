@@ -42,11 +42,21 @@ require_once 'header.php';
         <input type="hidden" name="powrot" value="rezerwuj.php">
 
         <div class="mb-3">
+            <label for="filtr_kategorii" class="form-label fw-bold">Filtruj usługi według kategorii:</label>
+            <select id="filtr_kategorii" class="form-select" onchange="filtrujUslugi()">
+                <option value="">Wszystkie kategorie</option>
+                <?php foreach ($kategorie as $kat): ?>
+                    <option value="<?= (int)$kat['id'] ?>"><?= htmlspecialchars($kat['nazwa']) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+
+        <div class="mb-3">
             <label for="usluga_id" class="form-label fw-bold">1. Wybierz usługę:</label>
             <select name="usluga_id" id="usluga_id" class="form-select" required onchange="pobierzPracownikow()">
                 <option value="">-- Wybierz usługę --</option>
                 <?php foreach ($kategorie as $kat): ?>
-                    <optgroup label="<?= htmlspecialchars($kat['nazwa']) ?>">
+                    <optgroup label="<?= htmlspecialchars($kat['nazwa']) ?>" data-kategoria="<?= (int)$kat['id'] ?>">
                         <?php foreach ($uslugi as $usl): ?>
                             <?php if ($usl['kategoria_id'] == $kat['id']): ?>
                                 <option value="<?= $usl['id'] ?>" <?= (($stare['usluga_id'] ?? 0) == $usl['id']) ? 'selected' : '' ?>>
@@ -68,7 +78,7 @@ require_once 'header.php';
 
         <div class="mb-3">
             <label for="data" class="form-label fw-bold">3. Wybierz datę:</label>
-            <input type="date" name="data" id="data" class="form-control" required min="<?= date('Y-m-d') ?>" value="<?= htmlspecialchars($stare['data'] ?? '') ?>" onchange="pobierzDostepneGodziny()">
+            <input type="date" name="data" id="data" class="form-control" required min="<?= date('Y-m-d') ?>" max="<?= date('Y-m-d', strtotime('+' . REZ_MAX_DNI_NAPRZOD . ' days')) ?>" value="<?= htmlspecialchars($stare['data'] ?? '') ?>" onchange="pobierzDostepneGodziny()">
         </div>
 
         <div class="mb-3">
@@ -76,6 +86,7 @@ require_once 'header.php';
             <select name="godzina" id="godzina" class="form-select" required>
                 <option value="">Najpierw wybierz pracownika i datę...</option>
             </select>
+            <div class="form-text">Po wybraniu pracownika i daty pojawią się tylko wolne godziny.</div>
         </div>
 
         <div class="mb-3">
@@ -88,6 +99,22 @@ require_once 'header.php';
 </div>
 
 <script>
+function filtrujUslugi() {
+    const kategoriaId = document.getElementById('filtr_kategorii').value;
+    const uslugaSelect = document.getElementById('usluga_id');
+
+    uslugaSelect.querySelectorAll('optgroup').forEach(grupa => {
+        grupa.hidden = kategoriaId !== '' && grupa.dataset.kategoria !== kategoriaId;
+    });
+
+    const wybranaUsluga = uslugaSelect.options[uslugaSelect.selectedIndex];
+    const wybranaGrupa = wybranaUsluga ? wybranaUsluga.closest('optgroup') : null;
+    if (wybranaGrupa && wybranaGrupa.hidden) {
+        uslugaSelect.value = '';
+        pobierzPracownikow();
+    }
+}
+
 function pobierzPracownikow() {
     const uslugaId = document.getElementById('usluga_id').value;
     const pracownikSelect = document.getElementById('pracownik_id');
@@ -125,7 +152,10 @@ function pobierzDostepneGodziny() {
     const dataRezerwacji = document.getElementById('data').value;
     const godzinaSelect = document.getElementById('godzina');
     
-    if (!pracownikId || !dataRezerwacji) return;
+    if (!pracownikId || !dataRezerwacji) {
+        godzinaSelect.innerHTML = '<option value="">Najpierw wybierz pracownika i datę...</option>';
+        return;
+    }
 
     godzinaSelect.innerHTML = '<option value="">Ładowanie wolnych godzin...</option>';
 

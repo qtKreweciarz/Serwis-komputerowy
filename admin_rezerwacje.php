@@ -110,7 +110,7 @@ if ($f_pracownik > 0) {
     $par[':prac'] = $f_pracownik;
 }
 if ($f_q !== '') {
-    $where[] = "(CONCAT(k.imie, ' ', k.nazwisko) LIKE :q1 OR k.email LIKE :q2)";
+    $where[] = "(CONCAT(r.k_imie, ' ', r.k_nazwisko) LIKE :q1 OR r.k_email LIKE :q2)";
     $like = '%' . addcslashes($f_q, '%_\\') . '%';
     $par[':q1'] = $like;
     $par[':q2'] = $like;
@@ -118,12 +118,7 @@ if ($f_q !== '') {
 $sql_where = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
 $sql_from = "
-    FROM rezerwacje r
-    JOIN uzytkownicy k ON k.id = r.klient_id
-    JOIN pracownicy pr ON pr.id = r.pracownik_id
-    JOIN uzytkownicy pu ON pu.id = pr.uzytkownik_id
-    JOIN uslugi u ON u.id = r.usluga_id
-    JOIN kategorie_uslug kat ON kat.id = u.kategoria_id
+    FROM widok_rezerwacje_szczegoly r
     $sql_where
 ";
 
@@ -134,9 +129,7 @@ $stron = max(1, (int)ceil($razem / REZERWACJE_NA_STRONE));
 $f_strona = min($f_strona, $stron);
 
 $st = $pdo->prepare("
-    SELECT r.*, k.imie AS k_imie, k.nazwisko AS k_nazwisko, k.email AS k_email, k.telefon AS k_telefon,
-           pu.imie AS p_imie, pu.nazwisko AS p_nazwisko,
-           u.nazwa AS usluga, u.cena, u.czas_trwania, kat.nazwa AS kategoria
+    SELECT r.*
     $sql_from
     ORDER BY r.data_rezerwacji DESC, r.godzina_od DESC
     LIMIT :lim OFFSET :off
