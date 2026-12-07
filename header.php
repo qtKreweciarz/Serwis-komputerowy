@@ -17,7 +17,7 @@ if (session_status() === PHP_SESSION_NONE) {
     <nav class="navbar navbar-expand-lg navbar-dark site-nav">
         <div class="container">
             <a class="navbar-brand fw-bold" href="index.php">
-                <span class="brand-mark" aria-hidden="true">SC</span>
+                <span class="brand-mark" aria-hidden="true">SK</span>
                 <span>Serwis Komputerowy</span>
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-label="Otwórz menu">
