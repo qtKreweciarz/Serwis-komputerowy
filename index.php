@@ -51,7 +51,7 @@ if ($rola === 'klient') {
                 <div class="circuit-trace trace-one"></div>
                 <div class="circuit-trace trace-two"></div>
                 <div class="circuit-trace trace-three"></div>
-                <div class="circuit-chip chip-main"><span>SC</span></div>
+                <div class="circuit-chip chip-main"><span>SK</span></div>
                 <div class="circuit-chip chip-small"></div>
                 <div class="circuit-node node-one"></div>
                 <div class="circuit-node node-two"></div>
