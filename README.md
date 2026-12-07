@@ -231,7 +231,7 @@ Poniżej znajdują się dane dostępowe do kont testowych umożliwiających spra
 - **Hasło:** `[Admin!Admin]`
 
 **Konto pracownika:**
-- **E-mail:** `pracownik@pracownik.com`
+- **E-mail:** `[pracownik@pracownik.com]`
 - **Hasło:** `[Pracownik]`
 ---
 
